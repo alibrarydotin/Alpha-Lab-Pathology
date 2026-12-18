@@ -235,7 +235,10 @@ export async function withRlsTransaction<T>(
   fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) => Promise<T>,
 ): Promise<T> {
   const globalFlag = isGlobalRole(user.role) ? 'true' : 'false';
-  const branchList = Array.from(new Set([user.primaryBranchId, ...user.assignedBranchIds])).join(',');
+  const branchList =
+    user.role === 'PATIENT'
+      ? user.assignedBranchIds.join(',')
+      : Array.from(new Set([user.primaryBranchId, ...user.assignedBranchIds])).join(',');
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT set_config('app.current_org_id', ${String(user.organizationId)}, true)`);
     await tx.execute(sql`SELECT set_config('app.current_user_uid', ${user.uid}, true)`);

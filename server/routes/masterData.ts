@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../../src/db/index.ts';
+import { db, isDatabaseConfigured } from '../../src/db/index.ts';
 import {
   branches,
   containers,
@@ -39,6 +39,10 @@ export const masterDataRouter = Router();
 
 // Public non-PII summary for website catalogue/centres
 masterDataRouter.get('/public/master-summary', async (_req, res) => {
+  if (!isDatabaseConfigured()) {
+    res.json({ ok: false, offline: true, reason: 'Database not configured.' });
+    return;
+  }
   try {
     const [activeBranches, activeTests, activePackages, stateRows] = await Promise.all([
       db

@@ -59,6 +59,22 @@ const INTAKE_ROLES = [
   'PHLEBOTOMIST',
   'DOCTOR',
 ] as const;
+const PATIENT_TRF_READ_ROLES = [
+  'SUPER_ADMIN',
+  'CENTRAL_ADMIN',
+  'RECEPTION',
+  'COLLECTION_CENTRE',
+  'FRANCHISE_OWNER',
+  'ACCOUNTS',
+  'PHLEBOTOMIST',
+  'SAMPLE_ACCESSION',
+  'LAB_TECHNICIAN',
+  'PATHOLOGIST',
+  'CONSULTING_PATHOLOGIST',
+  'QUALITY_MANAGER',
+  'COMPLIANCE',
+  'DOCTOR',
+] as const;
 
 function num(v: string | number | null | undefined): number {
   const n = typeof v === 'number' ? v : Number(v ?? 0);
@@ -438,7 +454,7 @@ const PatientCreateSchema = z.object({
   dpdpConsentAccepted: z.literal(true, { message: 'DPDP consent is required.' }),
 });
 
-patientTrfRouter.get('/patients', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/patients', requireAuth, requireRoles([...PATIENT_TRF_READ_ROLES]), async (req: AuthRequest, res) => {
   const q = String(req.query.q || '').trim();
   const qDigits = normalizePhoneDigits(q);
   try {
@@ -467,7 +483,7 @@ patientTrfRouter.get('/patients', requireAuth, async (req: AuthRequest, res) => 
   }
 });
 
-patientTrfRouter.get('/patients/duplicates', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/patients/duplicates', requireAuth, requireRoles([...PATIENT_TRF_READ_ROLES]), async (req: AuthRequest, res) => {
   const fullName = String(req.query.fullName || '').trim();
   const phone = String(req.query.phone || '').trim();
   const dob = req.query.dob ? String(req.query.dob).trim() : null;
@@ -583,7 +599,7 @@ patientTrfRouter.post(
   },
 );
 
-patientTrfRouter.get('/patients/:id/history', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/patients/:id/history', requireAuth, requireRoles([...PATIENT_TRF_READ_ROLES]), async (req: AuthRequest, res) => {
   const patientRecordId = Number(req.params.id);
   if (!Number.isInteger(patientRecordId) || patientRecordId <= 0) {
     res.status(400).json({ ok: false, error: 'Invalid patient ID.' });
@@ -790,7 +806,7 @@ patientTrfRouter.post(
   },
 );
 
-patientTrfRouter.get('/patients/documents/:id/download', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/patients/documents/:id/download', requireAuth, requireRoles([...PATIENT_TRF_READ_ROLES]), async (req: AuthRequest, res) => {
   const docId = Number(req.params.id);
   if (!Number.isInteger(docId) || docId <= 0) {
     res.status(400).json({ ok: false, error: 'Invalid document ID.' });
@@ -1253,7 +1269,7 @@ patientTrfRouter.post(
 // ---------------------------------------------------------------------------
 // 7. LIST & VIEW TRF ORDERS
 // ---------------------------------------------------------------------------
-patientTrfRouter.get('/trf/orders', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/trf/orders', requireAuth, requireRoles([...PATIENT_TRF_READ_ROLES]), async (req: AuthRequest, res) => {
   const q = String(req.query.q || '').trim();
   try {
     const user = req.dbUser!;
@@ -1298,7 +1314,7 @@ patientTrfRouter.get('/trf/orders', requireAuth, async (req: AuthRequest, res) =
 // ---------------------------------------------------------------------------
 // 8. DISCOUNT APPROVAL WORKFLOW
 // ---------------------------------------------------------------------------
-patientTrfRouter.get('/trf/discounts', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/trf/discounts', requireAuth, requireRoles([...APPROVER_ROLES, 'FRANCHISE_OWNER', 'RECEPTION', 'COLLECTION_CENTRE']), async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
     const rows = await withRlsTransaction(user, async (tx) => {
@@ -1393,7 +1409,7 @@ patientTrfRouter.post(
 // ---------------------------------------------------------------------------
 // 9. INVOICES, DUES, PARTIAL/FULL PAYMENTS & STRICT VERIFICATION GUARD
 // ---------------------------------------------------------------------------
-patientTrfRouter.get('/trf/invoices', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/trf/invoices', requireAuth, requireRoles([...APPROVER_ROLES, 'FRANCHISE_OWNER', 'RECEPTION', 'COLLECTION_CENTRE', 'COMPLIANCE']), async (req: AuthRequest, res) => {
   const statusFilter = String(req.query.status || '').trim().toUpperCase();
   const duesOnly = req.query.duesOnly === 'true';
 
@@ -1454,7 +1470,7 @@ patientTrfRouter.get('/trf/invoices', requireAuth, async (req: AuthRequest, res)
   }
 });
 
-patientTrfRouter.get('/trf/dues', requireAuth, async (req: AuthRequest, res) => {
+patientTrfRouter.get('/trf/dues', requireAuth, requireRoles([...APPROVER_ROLES, 'FRANCHISE_OWNER', 'RECEPTION', 'COLLECTION_CENTRE', 'COMPLIANCE']), async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
     const rows = await withRlsTransaction(user, async (tx) => {

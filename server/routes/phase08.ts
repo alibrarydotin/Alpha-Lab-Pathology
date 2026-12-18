@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '../../src/db/index.ts';
+import { db, isDatabaseConfigured } from '../../src/db/index.ts';
 import {
   blogPosts,
   branches,
@@ -65,6 +65,10 @@ async function resolveDefaultOrgId(): Promise<number> {
 // ---------------------------------------------------------------------------
 
 phase08Router.get('/public/site-data', async (_req, res) => {
+  if (!isDatabaseConfigured()) {
+    res.json({ ok: false, offline: true, reason: 'Database not configured; using local catalog fallback.' });
+    return;
+  }
   try {
     const [
       orgRows,
@@ -402,7 +406,7 @@ phase08Router.post(
   requireAuth,
   requireRoles(CMS_WRITE_ROLES),
   async (req: AuthRequest, res) => {
-    const user = req.authUser!;
+    const user = req.dbUser!;
     const parsed = CmsBlockSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message || 'Invalid CMS block.' });
@@ -498,7 +502,7 @@ phase08Router.post(
   requireAuth,
   requireRoles(CMS_WRITE_ROLES),
   async (req: AuthRequest, res) => {
-    const user = req.authUser!;
+    const user = req.dbUser!;
     const parsed = BlogPostSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message || 'Invalid blog article.' });
@@ -582,7 +586,7 @@ phase08Router.post(
   requireAuth,
   requireRoles(CMS_WRITE_ROLES),
   async (req: AuthRequest, res) => {
-    const user = req.authUser!;
+    const user = req.dbUser!;
     const parsed = FaqItemSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ ok: false, error: parsed.error.issues[0]?.message || 'Invalid FAQ item.' });
@@ -650,7 +654,7 @@ phase08Router.post(
   requireAuth,
   requireRoles(CMS_WRITE_ROLES),
   async (req: AuthRequest, res) => {
-    const user = req.authUser!;
+    const user = req.dbUser!;
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ ok: false, error: 'Invalid feedback id.' });
@@ -707,7 +711,7 @@ phase08Router.post(
   requireAuth,
   requireRoles(CMS_READ_ROLES),
   async (req: AuthRequest, res) => {
-    const user = req.authUser!;
+    const user = req.dbUser!;
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) {
       res.status(400).json({ ok: false, error: 'Invalid enquiry id.' });

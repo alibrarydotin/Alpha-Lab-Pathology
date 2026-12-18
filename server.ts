@@ -1,8 +1,8 @@
+import 'dotenv/config';
 import express from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import dotenv from 'dotenv';
 import { foundationRouter } from './server/routes/foundation.ts';
 import { masterDataRouter } from './server/routes/masterData.ts';
 import {
@@ -14,9 +14,15 @@ import { lisRouter } from './server/routes/lis.ts';
 import { financeCommsRouter } from './server/routes/financeComms.ts';
 import { phase07Router } from './server/routes/phase07.ts';
 import { phase08Router } from './server/routes/phase08.ts';
+import { phase09Router } from './server/routes/phase09.ts';
+import {
+  installProcessErrorHooks,
+  recordErrorEvent,
+  recordSecurityEvent,
+} from './server/ops/monitoring.ts';
 import { requireAuth } from './src/middleware/auth.ts';
 
-dotenv.config();
+installProcessErrorHooks();
 
 const PORT = 3000;
 const app = express();
@@ -65,6 +71,13 @@ function rateLimit(maxRequests: number, windowMs: number) {
       return;
     }
     if (existing.count >= maxRequests) {
+      recordSecurityEvent({
+        eventType: 'RATE_LIMIT_HIT',
+        severity: 'WARN',
+        ip: req.ip,
+        route: req.path,
+        detail: `Exceeded ${maxRequests} requests per ${Math.round(windowMs / 1000)}s.`,
+      });
       res.status(429).json({
         ok: false,
         error: 'Rate limit exceeded. Please wait before retrying.',
@@ -94,6 +107,7 @@ app.use('/api', rateLimit(240, 60_000), lisRouter);
 app.use('/api', rateLimit(240, 60_000), financeCommsRouter);
 app.use('/api', rateLimit(240, 60_000), phase07Router);
 app.use('/api', rateLimit(180, 60_000), phase08Router);
+app.use('/api', rateLimit(180, 60_000), phase09Router);
 
 // Generate deterministic signed accession / specimen barcode metadata (Authenticated)
 app.post('/api/barcodes/issue', rateLimit(60, 60_000), requireAuth, (req, res) => {
@@ -147,6 +161,22 @@ app.post('/api/payments/create-order', rateLimit(30, 60_000), requireAuth, (req,
     process.env.PAYMENT_GATEWAY_KEY_ID && process.env.PAYMENT_GATEWAY_WEBHOOK_SECRET,
   );
 
+  if (!gatewayConfigured && process.env.NODE_ENV === 'production') {
+    recordSecurityEvent({
+      eventType: 'UNCONFIGURED_PROD_INTEGRATION',
+      severity: 'CRITICAL',
+      ip: req.ip,
+      route: '/api/payments/create-order',
+      detail: 'Production payment order blocked because gateway credentials are missing.',
+    });
+    res.status(503).json({
+      ok: false,
+      gatewayConfigured: false,
+      error: 'Payment gateway is not configured in production.',
+    });
+    return;
+  }
+
   const orderId = `ORD-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
   res.json({
@@ -192,6 +222,13 @@ app.post('/api/payments/webhook', rateLimit(120, 60_000), async (req, res) => {
   const expBuf = Buffer.from(expected);
 
   if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    recordSecurityEvent({
+      eventType: 'WEBHOOK_HMAC_INVALID',
+      severity: 'CRITICAL',
+      ip: req.ip,
+      route: '/api/payments/webhook',
+      detail: 'Invalid payment webhook HMAC-SHA256 signature rejected.',
+    });
     res.status(403).json({ ok: false, error: 'Invalid webhook HMAC signature.' });
     return;
   }
@@ -239,6 +276,13 @@ app.post('/api/analyzer/parse', rateLimit(60, 60_000), (req, res) => {
     const a = Buffer.from(providedKey);
     const b = Buffer.from(configuredKey);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      recordSecurityEvent({
+        eventType: 'ANALYZER_KEY_REJECTED',
+        severity: 'WARN',
+        ip: req.ip,
+        route: '/api/analyzer/parse',
+        detail: 'Unauthorized analyzer ingest key rejected.',
+      });
       res.status(401).json({ ok: false, error: 'Unauthorized analyzer ingest key.' });
       return;
     }
@@ -310,6 +354,20 @@ app.post('/api/analyzer/parse', rateLimit(60, 60_000), (req, res) => {
     parsedResults,
     processedAt: new Date().toISOString(),
   });
+});
+
+// Safe global error middleware (never exposes stack traces or secrets to clients)
+app.use((err: Error, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  recordErrorEvent({
+    severity: 'ERROR',
+    source: 'express.errorMiddleware',
+    route: req.path,
+    method: req.method,
+    statusCode: 500,
+    message: err?.message || 'Unhandled server error.',
+  });
+  if (res.headersSent) return;
+  res.status(500).json({ ok: false, error: 'An unexpected server error occurred.' });
 });
 
 async function startServer() {

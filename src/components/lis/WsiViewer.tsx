@@ -13,6 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase';
+import { isSafeExternalTileUrl } from '../../lib/lisLogic';
 
 export interface WsiImageMeta {
   id: number;
@@ -642,7 +643,7 @@ export function WsiViewer({ images, annotations, onSaveAnnotation, canAnnotate }
       </div>
 
       {/* External Compatible Scanner Manifest Note */}
-      {primaryImg?.externalTileManifestUrl && (
+      {primaryImg?.externalTileManifestUrl && isSafeExternalTileUrl(primaryImg.externalTileManifestUrl) && (
         <div className="text-[11px] bg-slate-50 border border-slate-200 rounded px-3 py-1.5 flex items-center justify-between gap-2">
           <span>
             <strong>External Scanner Descriptor ({primaryImg.tileFormat}):</strong>{' '}

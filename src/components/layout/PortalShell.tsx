@@ -52,6 +52,7 @@ import {
 import { MasterDataConsole } from '../../modules/master/MasterDataConsole';
 import { SecuritySessionsPanel } from '../../modules/admin/SecuritySessionsPanel';
 import { WebsiteCmsModule } from '../../modules/cms/WebsiteCmsModule';
+import { ProductionReadinessModule } from '../../modules/ops/ProductionReadinessModule';
 import { authFetch } from '../../lib/firebase';
 import { LanguageToggle, useI18n } from '../../lib/i18n';
 
@@ -404,6 +405,7 @@ export function PortalShell({ onSwitchToPublic }: { onSwitchToPublic: () => void
       case 'admin':
         return (
           <div className="space-y-6">
+            <ProductionReadinessModule />
             <WebsiteCmsModule />
             <details open className="bg-white border border-slate-200 rounded-lg">
               <summary className="px-4 py-3 text-xs font-semibold text-slate-700 cursor-pointer select-none">

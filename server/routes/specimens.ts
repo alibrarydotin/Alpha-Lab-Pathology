@@ -138,7 +138,7 @@ async function appendCustody(
 // ---------------------------------------------------------------------------
 // 1. BOOTSTRAP: TRFs awaiting tubes, specimens, branches, manifests, alerts
 // ---------------------------------------------------------------------------
-specimensRouter.get('/specimens/bootstrap', requireAuth, async (req: AuthRequest, res) => {
+specimensRouter.get('/specimens/bootstrap', requireAuth, requireRoles([...LAB_OPS_ROLES]), async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
     const data = await withRlsTransaction(user, async (tx) => {
@@ -437,7 +437,7 @@ specimensRouter.post(
 // ---------------------------------------------------------------------------
 // 4. LOG LABEL PRINT EVENT
 // ---------------------------------------------------------------------------
-specimensRouter.post('/specimens/:id/label-printed', requireAuth, async (req: AuthRequest, res) => {
+specimensRouter.post('/specimens/:id/label-printed', requireAuth, requireRoles([...LAB_OPS_ROLES]), async (req: AuthRequest, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ ok: false, error: 'Invalid specimen ID.' });
@@ -488,7 +488,7 @@ const ScanValidateSchema = z.object({
   scanContext: z.enum(['VIEW', 'COLLECT', 'DISPATCH', 'RECEIVE', 'ACCEPT', 'PROCESS']).default('VIEW'),
 });
 
-specimensRouter.post('/specimens/scan-validate', requireAuth, async (req: AuthRequest, res) => {
+specimensRouter.post('/specimens/scan-validate', requireAuth, requireRoles([...LAB_OPS_ROLES]), async (req: AuthRequest, res) => {
   const parsed = ScanValidateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ ok: false, error: 'Valid barcode or QR scan value is required.' });
@@ -932,7 +932,7 @@ specimensRouter.post(
 // ---------------------------------------------------------------------------
 // 8. CHAIN OF CUSTODY TIMELINE
 // ---------------------------------------------------------------------------
-specimensRouter.get('/specimens/:id/custody', requireAuth, async (req: AuthRequest, res) => {
+specimensRouter.get('/specimens/:id/custody', requireAuth, requireRoles([...LAB_OPS_ROLES]), async (req: AuthRequest, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ ok: false, error: 'Invalid specimen ID.' });
@@ -970,7 +970,7 @@ const CreateManifestSchema = z.object({
   notes: z.string().trim().max(300).optional().nullable(),
 });
 
-specimensRouter.get('/logistics/manifests', requireAuth, async (req: AuthRequest, res) => {
+specimensRouter.get('/logistics/manifests', requireAuth, requireRoles([...LAB_OPS_ROLES]), async (req: AuthRequest, res) => {
   try {
     const user = req.dbUser!;
     const rows = await withRlsTransaction(user, async (tx) => {
