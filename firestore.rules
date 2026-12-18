@@ -1,0 +1,578 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Hardened Primitives
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'alibrary.in@gmail.com';
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasRole(allowedRoles) {
+      return isBootstrappedAdmin() || (
+        isVerified() &&
+        userDocExists() &&
+        getUserData().status == 'ACTIVE' &&
+        getUserData().role in allowedRoles
+      );
+    }
+
+    function isSuperAdmin() {
+      return hasRole(['SUPER_ADMIN']);
+    }
+
+    function isAdmin() {
+      return hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN']);
+    }
+
+    function inviteKeyFromEmail(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBranchAuthorized(branchId) {
+      return isAdmin() || (
+        isVerified() &&
+        userDocExists() &&
+        getUserData().status == 'ACTIVE' &&
+        (getUserData().primaryBranchId == branchId || branchId in getUserData().assignedBranchIds)
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Validation Blueprints (synced with firebase-blueprint.json)
+    // ------------------------------------------------------------------
+    function isValidBranch(data) {
+      return data.keys().hasAll(['branchCode', 'name', 'branchType', 'stateCode', 'city', 'address', 'pincode', 'isProcessingLab', 'isNablAccredited', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['branchCode', 'name', 'branchType', 'stateCode', 'city', 'address', 'pincode', 'phone', 'lat', 'lng', 'isProcessingLab', 'isNablAccredited', 'nablCertNo', 'status', 'createdAt', 'updatedAt'])
+        && data.branchCode is string && data.branchCode.size() >= 2 && data.branchCode.size() <= 24 && data.branchCode.matches('^[A-Z0-9\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.branchType in ['CENTRAL_LAB', 'REGIONAL_LAB', 'COLLECTION_CENTRE', 'FRANCHISE_CENTRE', 'REFERENCE_LAB']
+        && data.stateCode is string && data.stateCode.size() >= 2 && data.stateCode.size() <= 10
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.address is string && data.address.size() >= 5 && data.address.size() <= 260
+        && data.pincode is string && data.pincode.matches('^[0-9]{6}$')
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && (!('lat' in data) || data.lat is number)
+        && (!('lng' in data) || data.lng is number)
+        && data.isProcessingLab is bool
+        && data.isNablAccredited is bool
+        && (!('nablCertNo' in data) || (data.nablCertNo is string && data.nablCertNo.size() <= 48))
+        && data.status in ['ACTIVE', 'SUSPENDED', 'CLOSED'];
+    }
+
+    function isValidAccreditedScope(data) {
+      return data.keys().hasAll(['branchId', 'testCode', 'nablCertNo', 'discipline', 'methodName', 'validUntil', 'verifiedByUid', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['branchId', 'testCode', 'nablCertNo', 'discipline', 'methodName', 'validUntil', 'verifiedByUid', 'active', 'updatedAt'])
+        && isValidId(data.branchId)
+        && data.testCode is string && data.testCode.size() <= 32 && data.testCode.matches('^[A-Z0-9_\\-]+$')
+        && data.nablCertNo is string && data.nablCertNo.size() <= 48
+        && data.discipline is string && data.discipline.size() <= 80
+        && data.methodName is string && data.methodName.size() <= 140
+        && data.validUntil is string && data.validUntil.size() <= 32
+        && data.verifiedByUid is string && data.verifiedByUid.size() <= 128
+        && data.active is bool;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'primaryBranchId', 'assignedBranchIds', 'mfaRequired', 'mfaEnrolled', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'primaryBranchId', 'assignedBranchIds', 'mfaRequired', 'mfaEnrolled', 'councilRegNo', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.role in ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'FRANCHISE_OWNER', 'COLLECTION_CENTRE', 'DOCTOR', 'PATIENT', 'RECEPTION', 'PHLEBOTOMIST', 'SAMPLE_ACCESSION', 'LAB_TECHNICIAN', 'PATHOLOGIST', 'CONSULTING_PATHOLOGIST', 'QUALITY_MANAGER', 'ACCOUNTS', 'LOGISTICS', 'HR', 'COMPLIANCE']
+        && isValidId(data.primaryBranchId)
+        && data.assignedBranchIds is list && data.assignedBranchIds.size() <= 25
+        && (data.assignedBranchIds.size() == 0 || data.assignedBranchIds[0] is string)
+        && data.mfaRequired is bool
+        && data.mfaEnrolled is bool
+        && (!('councilRegNo' in data) || (data.councilRegNo is string && data.councilRegNo.size() <= 48))
+        && data.status in ['ACTIVE', 'SUSPENDED', 'PENDING_VERIFICATION'];
+    }
+
+    function isValidUserPrivatePii(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'address', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 160
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 260));
+    }
+
+    function isValidTestCatalogItem(data) {
+      return data.keys().hasAll(['testCode', 'name', 'category', 'method', 'sampleType', 'containerType', 'specimenRepeatability', 'specialtyDeck', 'tatHours', 'mrpInr', 'offerPriceInr', 'defaultPerformingLabId', 'isOutsourced', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['testCode', 'name', 'category', 'method', 'sampleType', 'containerType', 'specimenRepeatability', 'specialtyDeck', 'tatHours', 'mrpInr', 'offerPriceInr', 'defaultPerformingLabId', 'isOutsourced', 'active', 'updatedAt'])
+        && data.testCode is string && data.testCode.size() <= 32 && data.testCode.matches('^[A-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.category is string && data.category.size() <= 64
+        && data.method is string && data.method.size() <= 120
+        && data.sampleType is string && data.sampleType.size() <= 80
+        && data.containerType is string && data.containerType.size() <= 80
+        && data.specimenRepeatability in ['REPEATABLE', 'LIMITED_REPEAT', 'NON_REPEATABLE']
+        && data.specialtyDeck in ['HEMATOLOGY', 'CLINICAL_PATHOLOGY', 'CYTOPATHOLOGY', 'HISTOPATHOLOGY', 'MICROBIOLOGY', 'BIOCHEMISTRY', 'IMMUNOLOGY']
+        && data.tatHours is number && data.tatHours >= 1 && data.tatHours <= 720
+        && data.mrpInr is number && data.mrpInr >= 0
+        && data.offerPriceInr is number && data.offerPriceInr >= 0 && data.offerPriceInr <= data.mrpInr
+        && isValidId(data.defaultPerformingLabId)
+        && data.isOutsourced is bool
+        && data.active is bool;
+    }
+
+    function isValidHealthPackage(data) {
+      return data.keys().hasAll(['id', 'name', 'tagline', 'testCodes', 'mrpInr', 'offerPriceInr', 'fastingRequired', 'idealFor', 'applicableStates', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'tagline', 'testCodes', 'mrpInr', 'offerPriceInr', 'fastingRequired', 'idealFor', 'applicableStates', 'active', 'updatedAt'])
+        && data.id is string && data.id.size() >= 2 && data.id.size() <= 48 && data.id.matches('^[A-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.tagline is string && data.tagline.size() <= 240
+        && data.testCodes is list && data.testCodes.size() >= 1 && data.testCodes.size() <= 40 && data.testCodes[0] is string
+        && data.mrpInr is number && data.mrpInr >= 0
+        && data.offerPriceInr is number && data.offerPriceInr >= 0 && data.offerPriceInr <= data.mrpInr
+        && data.fastingRequired is bool
+        && data.idealFor is string && data.idealFor.size() <= 160
+        && data.applicableStates is list && data.applicableStates.size() >= 1 && data.applicableStates.size() <= 36 && data.applicableStates[0] is string
+        && data.active is bool;
+    }
+
+    function isValidRoleInvite(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'primaryBranchId', 'assignedBranchIds', 'mfaRequired', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'primaryBranchId', 'assignedBranchIds', 'mfaRequired', 'councilRegNo', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && data.role in ['SUPER_ADMIN', 'CENTRAL_ADMIN', 'FRANCHISE_OWNER', 'COLLECTION_CENTRE', 'DOCTOR', 'PATIENT', 'RECEPTION', 'PHLEBOTOMIST', 'SAMPLE_ACCESSION', 'LAB_TECHNICIAN', 'PATHOLOGIST', 'CONSULTING_PATHOLOGIST', 'QUALITY_MANAGER', 'ACCOUNTS', 'LOGISTICS', 'HR', 'COMPLIANCE']
+        && isValidId(data.primaryBranchId)
+        && data.assignedBranchIds is list && data.assignedBranchIds.size() <= 25
+        && (data.assignedBranchIds.size() == 0 || data.assignedBranchIds[0] is string)
+        && data.mfaRequired is bool
+        && (!('councilRegNo' in data) || (data.councilRegNo is string && data.councilRegNo.size() <= 48))
+        && data.status in ['PENDING', 'ACCEPTED', 'REVOKED']
+        && data.invitedByUid is string && data.invitedByUid.size() <= 128;
+    }
+
+    function isValidTrfOrder(data) {
+      return data.keys().hasAll(['orderNumber', 'branchId', 'patientName', 'patientAge', 'patientGender', 'testCodes', 'collectionMode', 'status', 'billingStatus', 'netPayableInr', 'paidAmountInr', 'dpdpConsentAccepted', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orderNumber', 'branchId', 'patientUid', 'patientName', 'patientAge', 'patientGender', 'doctorUid', 'clinicalHistory', 'testCodes', 'collectionMode', 'status', 'billingStatus', 'netPayableInr', 'paidAmountInr', 'dpdpConsentAccepted', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.orderNumber is string && data.orderNumber.size() <= 36 && data.orderNumber.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.branchId)
+        && (!('patientUid' in data) || (data.patientUid is string && data.patientUid.size() <= 128))
+        && data.patientName is string && data.patientName.size() >= 2 && data.patientName.size() <= 120
+        && data.patientAge is number && data.patientAge >= 0 && data.patientAge <= 125
+        && data.patientGender in ['M', 'F', 'O']
+        && (!('doctorUid' in data) || (data.doctorUid is string && data.doctorUid.size() <= 128))
+        && (!('clinicalHistory' in data) || (data.clinicalHistory is string && data.clinicalHistory.size() <= 1000))
+        && data.testCodes is list && data.testCodes.size() >= 1 && data.testCodes.size() <= 30 && data.testCodes[0] is string
+        && data.collectionMode in ['WALK_IN', 'HOME_COLLECTION', 'B2B_PICKUP']
+        && data.status in ['REGISTERED', 'COLLECTED', 'IN_TRANSIT', 'ACCESSIONED', 'PROCESSING', 'REPORTED', 'VERIFIED', 'RELEASED', 'CANCELLED']
+        && data.billingStatus in ['UNPAID', 'PARTIAL', 'PAID', 'APPROVED_CREDIT', 'EMERGENCY_OVERRIDE']
+        && data.netPayableInr is number && data.netPayableInr >= 0
+        && data.paidAmountInr is number && data.paidAmountInr >= 0
+        && data.dpdpConsentAccepted == true
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    function isValidSpecimen(data) {
+      return data.keys().hasAll(['trfId', 'barcodeValue', 'branchId', 'destinationLabId', 'sampleType', 'repeatability', 'status', 'repeatBlocked', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['trfId', 'barcodeValue', 'branchId', 'destinationLabId', 'sampleType', 'repeatability', 'status', 'rejectionReason', 'repeatBlocked', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.trfId)
+        && data.barcodeValue is string && data.barcodeValue.size() <= 48 && data.barcodeValue.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.branchId)
+        && isValidId(data.destinationLabId)
+        && data.sampleType is string && data.sampleType.size() <= 80
+        && data.repeatability in ['REPEATABLE', 'LIMITED_REPEAT', 'NON_REPEATABLE']
+        && data.status in ['REGISTERED', 'COLLECTED', 'IN_TRANSIT', 'ACCESSIONED', 'REJECTED', 'PROCESSING', 'COMPLETED']
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 240))
+        && data.repeatBlocked is bool
+        && (data.repeatability != 'NON_REPEATABLE' || data.status != 'REJECTED' || data.repeatBlocked == true)
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    function isValidLabResult(data) {
+      return data.keys().hasAll(['trfId', 'specimenId', 'branchId', 'performingLabId', 'performingLabName', 'performingLabAddress', 'isNablAccreditedForTest', 'testCode', 'specialtyDeck', 'criticalFlag', 'status', 'techUid', 'version', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['trfId', 'specimenId', 'branchId', 'performingLabId', 'performingLabName', 'performingLabAddress', 'isNablAccreditedForTest', 'testCode', 'specialtyDeck', 'summaryImpression', 'criticalFlag', 'status', 'techUid', 'verifiedByPathologistUid', 'version', 'createdAt', 'updatedAt'])
+        && isValidId(data.trfId)
+        && isValidId(data.specimenId)
+        && isValidId(data.branchId)
+        && isValidId(data.performingLabId)
+        && data.performingLabName is string && data.performingLabName.size() <= 160
+        && data.performingLabAddress is string && data.performingLabAddress.size() <= 260
+        && data.isNablAccreditedForTest is bool
+        && data.testCode is string && data.testCode.size() <= 32
+        && data.specialtyDeck is string && data.specialtyDeck.size() <= 48
+        && (!('summaryImpression' in data) || (data.summaryImpression is string && data.summaryImpression.size() <= 2000))
+        && data.criticalFlag in ['NONE', 'PANIC_LOW', 'PANIC_HIGH', 'CRITICAL_FINDING']
+        && data.status in ['DRAFT', 'TECH_SUBMITTED', 'SECOND_OPINION', 'VERIFIED', 'AMENDED']
+        && data.techUid is string && data.techUid.size() <= 128
+        && (!('verifiedByPathologistUid' in data) || (data.verifiedByPathologistUid is string && data.verifiedByPathologistUid.size() <= 128))
+        && data.version is number && data.version >= 1;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['trfId', 'branchId', 'grossMrpInr', 'discountInr', 'netPayableInr', 'paidInr', 'paymentMode', 'settlementStatus', 'gatewayVerified', 'emergencyOverride', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['trfId', 'branchId', 'grossMrpInr', 'discountInr', 'netPayableInr', 'paidInr', 'paymentMode', 'settlementStatus', 'gatewayVerified', 'emergencyOverride', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.trfId)
+        && isValidId(data.branchId)
+        && data.grossMrpInr is number && data.grossMrpInr >= 0
+        && data.discountInr is number && data.discountInr >= 0
+        && data.netPayableInr is number && data.netPayableInr >= 0
+        && data.paidInr is number && data.paidInr >= 0
+        && data.paymentMode in ['CASH', 'UPI_PENDING_UTR', 'UPI_VERIFIED', 'BANK_NEFT', 'GATEWAY_VERIFIED', 'CREDIT']
+        && data.settlementStatus in ['UNPAID', 'PENDING_VERIFICATION', 'PARTIAL', 'PAID', 'REFUNDED']
+        && data.gatewayVerified is bool
+        && data.emergencyOverride is bool
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    function isValidQmsRecord(data) {
+      return data.keys().hasAll(['recordType', 'branchId', 'title', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['recordType', 'branchId', 'title', 'status', 'dueDate', 'details', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.recordType in ['SOP', 'IQC', 'EQAS', 'EQUIPMENT', 'REAGENT_LOT', 'CAPA', 'RISK', 'LEGAL_COMPLIANCE']
+        && isValidId(data.branchId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && data.status in ['NOMINAL', 'WARNING', 'CRITICAL', 'OPEN', 'CLOSED', 'EXPIRED']
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 32))
+        && (!('details' in data) || (data.details is string && data.details.size() <= 1500))
+        && data.createdByUid is string && data.createdByUid.size() <= 128;
+    }
+
+    function isValidFranchiseApplication(data) {
+      return data.keys().hasAll(['applicantName', 'city', 'stateCode', 'phone', 'email', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['applicantName', 'city', 'stateCode', 'phone', 'email', 'status', 'allocatedBranchCode', 'createdAt', 'updatedAt'])
+        && data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 120
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.stateCode is string && data.stateCode.size() >= 2 && data.stateCode.size() <= 10
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 140
+        && data.status in ['ENQUIRY', 'INSPECTION_SCHEDULED', 'AGREEMENT_PENDING', 'APPROVED', 'SUSPENDED', 'CLOSED']
+        && (!('allocatedBranchCode' in data) || (data.allocatedBranchCode is string && data.allocatedBranchCode.size() <= 24));
+    }
+
+    function isValidPublicEnquiry(data) {
+      return data.keys().hasAll(['enquiryType', 'name', 'phone', 'city', 'status', 'createdAt'])
+        && data.keys().hasOnly(['enquiryType', 'name', 'phone', 'city', 'notes', 'status', 'createdAt'])
+        && data.enquiryType in ['HOME_COLLECTION', 'CORPORATE_CHECKUP', 'HEALTH_CAMP', 'DOCTOR_REG', 'CONTACT', 'FEEDBACK']
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.status in ['NEW', 'ASSIGNED', 'RESOLVED'];
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorRole', 'branchId', 'entityType', 'entityId', 'action', 'summary', 'timestamp'])
+        && data.keys().hasOnly(['actorUid', 'actorRole', 'branchId', 'entityType', 'entityId', 'action', 'summary', 'timestamp'])
+        && data.actorUid == request.auth.uid
+        && data.actorRole is string && data.actorRole.size() <= 48
+        && isValidId(data.branchId)
+        && data.entityType is string && data.entityType.size() <= 48
+        && data.entityId is string && data.entityId.size() <= 128
+        && data.action is string && data.action.size() <= 64
+        && data.summary is string && data.summary.size() <= 500;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId);
+      allow list: if resource.data.status == 'ACTIVE' || isAdmin();
+      allow create: if isAdmin() && isValidId(branchId) && isValidBranch(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(branchId) && isValidBranch(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /accreditedScopes/{testCode} {
+        allow get: if isValidId(testCode);
+        allow list: if resource.data.active == true || hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER', 'COMPLIANCE']);
+        allow create, update: if hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER', 'COMPLIANCE'])
+          && isValidId(testCode) && isValidAccreditedScope(incoming())
+          && incoming().branchId == branchId && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin() || hasRole(['HR']));
+      allow list: if isAdmin() || hasRole(['HR']);
+      allow create: if isValidId(userId) && isVerified() && isValidUserAccount(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (isAdmin() && incoming().role != 'SUPER_ADMIN') ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == 'PATIENT' &&
+            incoming().assignedBranchIds.size() == 0 &&
+            incoming().status == 'ACTIVE'
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().status == 'ACTIVE' &&
+            request.auth.token.email is string &&
+            exists(/databases/$(database)/documents/roleInvites/$(inviteKeyFromEmail(request.auth.token.email))) &&
+            get(/databases/$(database)/documents/roleInvites/$(inviteKeyFromEmail(request.auth.token.email))).data.status == 'PENDING' &&
+            get(/databases/$(database)/documents/roleInvites/$(inviteKeyFromEmail(request.auth.token.email))).data.email == request.auth.token.email.lower() &&
+            incoming().role == get(/databases/$(database)/documents/roleInvites/$(inviteKeyFromEmail(request.auth.token.email))).data.role &&
+            incoming().primaryBranchId == get(/databases/$(database)/documents/roleInvites/$(inviteKeyFromEmail(request.auth.token.email))).data.primaryBranchId &&
+            incoming().assignedBranchIds == get(/databases/$(database)/documents/roleInvites/$(inviteKeyFromEmail(request.auth.token.email))).data.assignedBranchIds
+          )
+        );
+      allow update: if isValidId(userId) && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (isAdmin() && existing().role != 'SUPER_ADMIN' && incoming().role != 'SUPER_ADMIN') ||
+          (isVerified() && request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mfaEnrolled', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /private/pii {
+        allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin() || hasRole(['HR']));
+        allow create, update: if isVerified() && (request.auth.uid == userId || isAdmin() || hasRole(['HR']))
+          && isValidUserPrivatePii(incoming()) && incoming().uid == userId && incoming().updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    match /testCatalog/{testCode} {
+      allow get: if isValidId(testCode);
+      allow list: if resource.data.active == true || hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER']);
+      allow create, update: if hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER'])
+        && isValidId(testCode) && isValidTestCatalogItem(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /healthPackages/{pkgId} {
+      allow get: if isValidId(pkgId);
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isAdmin()
+        && isValidId(pkgId) && isValidHealthPackage(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /roleInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerified() && (
+        isAdmin() ||
+        (request.auth.token.email is string && inviteId == inviteKeyFromEmail(request.auth.token.email))
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(inviteId) && isAdmin() && isValidRoleInvite(incoming())
+        && incoming().email == incoming().email.lower()
+        && inviteId == inviteKeyFromEmail(incoming().email)
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && (isSuperAdmin() || incoming().role != 'SUPER_ADMIN');
+      allow update: if isValidId(inviteId) && isVerified() && isValidRoleInvite(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (isAdmin() && existing().role != 'SUPER_ADMIN' && incoming().role != 'SUPER_ADMIN') ||
+          (
+            request.auth.token.email is string &&
+            inviteId == inviteKeyFromEmail(request.auth.token.email) &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'ACCEPTED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /trfs/{trfId} {
+      allow get: if isValidId(trfId) && isSignedIn() && (
+        isBranchAuthorized(resource.data.branchId) ||
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.patientUid == request.auth.uid ||
+        resource.data.doctorUid == request.auth.uid ||
+        isBranchAuthorized(resource.data.branchId)
+      );
+      allow create: if isValidId(trfId) && isVerified() && isValidTrfOrder(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/branches/$(incoming().branchId))
+        && (
+          isBranchAuthorized(incoming().branchId) && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'RECEPTION', 'COLLECTION_CENTRE', 'PHLEBOTOMIST']) ||
+          (incoming().patientUid == request.auth.uid && incoming().billingStatus == 'UNPAID' && incoming().status == 'REGISTERED')
+        );
+      allow update: if isValidId(trfId) && isVerified() && isValidTrfOrder(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().branchId == existing().branchId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isBranchAuthorized(existing().branchId) && hasRole(['RECEPTION', 'COLLECTION_CENTRE', 'PHLEBOTOMIST', 'SAMPLE_ACCESSION', 'LAB_TECHNICIAN', 'PATHOLOGIST', 'ACCOUNTS'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'billingStatus', 'paidAmountInr', 'clinicalHistory', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /specimens/{specimenId} {
+      allow get: if isValidId(specimenId) && isSignedIn() && (
+        isBranchAuthorized(resource.data.branchId) || isBranchAuthorized(resource.data.destinationLabId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || isBranchAuthorized(resource.data.branchId) || isBranchAuthorized(resource.data.destinationLabId)
+      );
+      allow create: if isValidId(specimenId) && isVerified() && isValidSpecimen(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/trfs/$(incoming().trfId))
+        && isBranchAuthorized(incoming().branchId)
+        && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'RECEPTION', 'COLLECTION_CENTRE', 'PHLEBOTOMIST', 'SAMPLE_ACCESSION']);
+      allow update: if isValidId(specimenId) && isVerified() && isValidSpecimen(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().trfId == existing().trfId
+        && incoming().repeatability == existing().repeatability
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          ((isBranchAuthorized(existing().branchId) || isBranchAuthorized(existing().destinationLabId))
+            && hasRole(['PHLEBOTOMIST', 'LOGISTICS', 'SAMPLE_ACCESSION', 'LAB_TECHNICIAN', 'PATHOLOGIST'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rejectionReason', 'repeatBlocked', 'destinationLabId', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /labResults/{resultId} {
+      allow get: if isValidId(resultId) && isSignedIn() && (
+        isBranchAuthorized(resource.data.branchId) || isBranchAuthorized(resource.data.performingLabId)
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || isBranchAuthorized(resource.data.branchId) || isBranchAuthorized(resource.data.performingLabId)
+      );
+      allow create: if isValidId(resultId) && isVerified() && isValidLabResult(incoming())
+        && incoming().techUid == request.auth.uid
+        && incoming().status in ['DRAFT', 'TECH_SUBMITTED']
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/trfs/$(incoming().trfId))
+        && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'LAB_TECHNICIAN', 'PATHOLOGIST']);
+      allow update: if isValidId(resultId) && isVerified() && isValidLabResult(incoming())
+        && incoming().trfId == existing().trfId
+        && incoming().specimenId == existing().specimenId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().status in ['DRAFT', 'TECH_SUBMITTED']
+            && hasRole(['LAB_TECHNICIAN'])
+            && isBranchAuthorized(existing().performingLabId)
+            && incoming().status in ['DRAFT', 'TECH_SUBMITTED']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['summaryImpression', 'criticalFlag', 'status', 'updatedAt'])) ||
+          (hasRole(['PATHOLOGIST', 'CONSULTING_PATHOLOGIST'])
+            && (isBranchAuthorized(existing().performingLabId) || isBranchAuthorized(existing().branchId))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['summaryImpression', 'criticalFlag', 'status', 'verifiedByPathologistUid', 'version', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isSignedIn() && isBranchAuthorized(resource.data.branchId);
+      allow list: if isSignedIn() && (isAdmin() || isBranchAuthorized(resource.data.branchId));
+      allow create: if isValidId(invoiceId) && isVerified() && isValidInvoice(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().gatewayVerified == false
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && isBranchAuthorized(incoming().branchId)
+        && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'RECEPTION', 'COLLECTION_CENTRE', 'ACCOUNTS']);
+      allow update: if isValidId(invoiceId) && isVerified() && isValidInvoice(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().trfId == existing().trfId
+        && incoming().branchId == existing().branchId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (hasRole(['ACCOUNTS']) && incoming().diff(existing()).affectedKeys().hasOnly(['paidInr', 'paymentMode', 'settlementStatus', 'gatewayVerified', 'emergencyOverride', 'updatedAt'])) ||
+          (hasRole(['PATHOLOGIST']) && incoming().emergencyOverride == true && incoming().diff(existing()).affectedKeys().hasOnly(['emergencyOverride', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /qmsRecords/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && isBranchAuthorized(resource.data.branchId);
+      allow list: if isSignedIn() && (isAdmin() || isBranchAuthorized(resource.data.branchId));
+      allow create: if isValidId(recordId) && isVerified() && isValidQmsRecord(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time
+        && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER', 'COMPLIANCE', 'LAB_TECHNICIAN', 'HR']);
+      allow update: if isValidId(recordId) && isVerified() && isValidQmsRecord(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER', 'COMPLIANCE', 'HR'])
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'dueDate', 'details', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /franchiseApplications/{appId} {
+      allow get: if isValidId(appId) && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'FRANCHISE_OWNER', 'COMPLIANCE']);
+      allow list: if hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMPLIANCE']);
+      allow create: if isValidId(appId) && isValidFranchiseApplication(incoming())
+        && incoming().status == 'ENQUIRY'
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(appId) && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'COMPLIANCE'])
+        && isValidFranchiseApplication(incoming())
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /publicEnquiries/{enquiryId} {
+      allow get: if isValidId(enquiryId) && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'RECEPTION', 'COLLECTION_CENTRE', 'COMPLIANCE']);
+      allow list: if hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'RECEPTION', 'COMPLIANCE']);
+      allow create: if isValidId(enquiryId) && isValidPublicEnquiry(incoming())
+        && incoming().status == 'NEW' && incoming().createdAt == request.time;
+      allow update: if isValidId(enquiryId) && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'RECEPTION', 'COMPLIANCE'])
+        && isValidPublicEnquiry(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /auditLogs/{auditId} {
+      allow get: if isValidId(auditId) && hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER', 'COMPLIANCE']);
+      allow list: if hasRole(['SUPER_ADMIN', 'CENTRAL_ADMIN', 'QUALITY_MANAGER', 'COMPLIANCE']);
+      allow create: if isValidId(auditId) && isVerified() && isValidAuditLog(incoming())
+        && incoming().timestamp == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

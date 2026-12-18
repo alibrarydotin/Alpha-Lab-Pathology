@@ -1,0 +1,6 @@
+{
+  "name": "ALPHA LAB PATHOLOGY",
+  "description": "Unified LIMS, LIS, ERP, CRM, Franchise, QMS, Doctor, and Patient Portal platform for ALPHA LAB PATHOLOGY diagnostic laboratory network across India.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

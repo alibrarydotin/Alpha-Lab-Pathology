@@ -1,0 +1,373 @@
+{
+  "entities": {
+    "Branch": {
+      "title": "Branch",
+      "description": "Diagnostic collection centre, franchise centre, hub lab, or processing laboratory",
+      "type": "object",
+      "properties": {
+        "branchCode": { "type": "string", "minLength": 2, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "branchType": { "type": "string", "enum": ["CENTRAL_LAB", "REGIONAL_LAB", "COLLECTION_CENTRE", "FRANCHISE_CENTRE", "REFERENCE_LAB"] },
+        "stateCode": { "type": "string", "minLength": 2, "maxLength": 10 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 260 },
+        "pincode": { "type": "string", "pattern": "^[0-9]{6}$" },
+        "phone": { "type": "string", "maxLength": 24 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "isProcessingLab": { "type": "boolean" },
+        "isNablAccredited": { "type": "boolean" },
+        "nablCertNo": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "CLOSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchCode", "name", "branchType", "stateCode", "city", "address", "pincode", "isProcessingLab", "isNablAccredited", "status", "createdAt", "updatedAt"]
+    },
+    "AccreditedScope": {
+      "title": "AccreditedScope",
+      "description": "Test-specific NABL ISO 15189:2022 accreditation authorization for a processing lab",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "testCode": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "nablCertNo": { "type": "string", "maxLength": 48 },
+        "discipline": { "type": "string", "maxLength": 80 },
+        "methodName": { "type": "string", "maxLength": 140 },
+        "validUntil": { "type": "string", "maxLength": 32 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchId", "testCode", "nablCertNo", "discipline", "methodName", "validUntil", "verifiedByUid", "active", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Operational non-PII RBAC record bound to Firebase UID and assigned branches",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN", "CENTRAL_ADMIN", "FRANCHISE_OWNER", "COLLECTION_CENTRE",
+            "DOCTOR", "PATIENT", "RECEPTION", "PHLEBOTOMIST", "SAMPLE_ACCESSION",
+            "LAB_TECHNICIAN", "PATHOLOGIST", "CONSULTING_PATHOLOGIST",
+            "QUALITY_MANAGER", "ACCOUNTS", "LOGISTICS", "HR", "COMPLIANCE"
+          ]
+        },
+        "primaryBranchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedBranchIds": { "type": "array" },
+        "mfaRequired": { "type": "boolean" },
+        "mfaEnrolled": { "type": "boolean" },
+        "councilRegNo": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "PENDING_VERIFICATION"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "primaryBranchId", "assignedBranchIds", "mfaRequired", "mfaEnrolled", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivatePii": {
+      "title": "UserPrivatePii",
+      "description": "Isolated PII document for user accounts",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "address": { "type": "string", "maxLength": 260 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "TestCatalogItem": {
+      "title": "TestCatalogItem",
+      "description": "Diagnostic test master record with specimen repeatability and performing lab assignment",
+      "type": "object",
+      "properties": {
+        "testCode": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 64 },
+        "method": { "type": "string", "maxLength": 120 },
+        "sampleType": { "type": "string", "maxLength": 80 },
+        "containerType": { "type": "string", "maxLength": 80 },
+        "specimenRepeatability": { "type": "string", "enum": ["REPEATABLE", "LIMITED_REPEAT", "NON_REPEATABLE"] },
+        "specialtyDeck": { "type": "string", "enum": ["HEMATOLOGY", "CLINICAL_PATHOLOGY", "CYTOPATHOLOGY", "HISTOPATHOLOGY", "MICROBIOLOGY", "BIOCHEMISTRY", "IMMUNOLOGY"] },
+        "tatHours": { "type": "number" },
+        "mrpInr": { "type": "number" },
+        "offerPriceInr": { "type": "number" },
+        "defaultPerformingLabId": { "type": "string", "maxLength": 64 },
+        "isOutsourced": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["testCode", "name", "category", "method", "sampleType", "containerType", "specimenRepeatability", "specialtyDeck", "tatHours", "mrpInr", "offerPriceInr", "defaultPerformingLabId", "isOutsourced", "active", "updatedAt"]
+    },
+    "HealthPackage": {
+      "title": "HealthPackage",
+      "description": "Preventive diagnostic health package bundling multiple test codes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 48, "pattern": "^[A-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "tagline": { "type": "string", "maxLength": 240 },
+        "testCodes": { "type": "array" },
+        "mrpInr": { "type": "number" },
+        "offerPriceInr": { "type": "number" },
+        "fastingRequired": { "type": "boolean" },
+        "idealFor": { "type": "string", "maxLength": 160 },
+        "applicableStates": { "type": "array" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "tagline", "testCodes", "mrpInr", "offerPriceInr", "fastingRequired", "idealFor", "applicableStates", "active", "updatedAt"]
+    },
+    "RoleInvite": {
+      "title": "RoleInvite",
+      "description": "Pre-assigned admin/staff role invite matched by normalized verified Google email",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN", "CENTRAL_ADMIN", "FRANCHISE_OWNER", "COLLECTION_CENTRE",
+            "DOCTOR", "PATIENT", "RECEPTION", "PHLEBOTOMIST", "SAMPLE_ACCESSION",
+            "LAB_TECHNICIAN", "PATHOLOGIST", "CONSULTING_PATHOLOGIST",
+            "QUALITY_MANAGER", "ACCOUNTS", "LOGISTICS", "HR", "COMPLIANCE"
+          ]
+        },
+        "primaryBranchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedBranchIds": { "type": "array" },
+        "mfaRequired": { "type": "boolean" },
+        "councilRegNo": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"] },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "primaryBranchId", "assignedBranchIds", "mfaRequired", "status", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "TrfOrder": {
+      "title": "TrfOrder",
+      "description": "Digital Test Requisition Form & Order with clinical history, performing lab snapshot, and financial release status",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 36, "pattern": "^[A-Z0-9\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "patientUid": { "type": "string", "maxLength": 128 },
+        "patientName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "patientAge": { "type": "number" },
+        "patientGender": { "type": "string", "enum": ["M", "F", "O"] },
+        "doctorUid": { "type": "string", "maxLength": 128 },
+        "clinicalHistory": { "type": "string", "maxLength": 1000 },
+        "testCodes": { "type": "array" },
+        "collectionMode": { "type": "string", "enum": ["WALK_IN", "HOME_COLLECTION", "B2B_PICKUP"] },
+        "status": { "type": "string", "enum": ["REGISTERED", "COLLECTED", "IN_TRANSIT", "ACCESSIONED", "PROCESSING", "REPORTED", "VERIFIED", "RELEASED", "CANCELLED"] },
+        "billingStatus": { "type": "string", "enum": ["UNPAID", "PARTIAL", "PAID", "APPROVED_CREDIT", "EMERGENCY_OVERRIDE"] },
+        "netPayableInr": { "type": "number" },
+        "paidAmountInr": { "type": "number" },
+        "dpdpConsentAccepted": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "branchId", "patientName", "patientAge", "patientGender", "testCodes", "collectionMode", "status", "billingStatus", "netPayableInr", "paidAmountInr", "dpdpConsentAccepted", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Specimen": {
+      "title": "Specimen",
+      "description": "Barcoded specimen container with chain-of-custody and non-repeatable rejection protection",
+      "type": "object",
+      "properties": {
+        "trfId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "barcodeValue": { "type": "string", "maxLength": 48, "pattern": "^[A-Z0-9\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "destinationLabId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sampleType": { "type": "string", "maxLength": 80 },
+        "repeatability": { "type": "string", "enum": ["REPEATABLE", "LIMITED_REPEAT", "NON_REPEATABLE"] },
+        "status": { "type": "string", "enum": ["REGISTERED", "COLLECTED", "IN_TRANSIT", "ACCESSIONED", "REJECTED", "PROCESSING", "COMPLETED"] },
+        "rejectionReason": { "type": "string", "maxLength": 240 },
+        "repeatBlocked": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trfId", "barcodeValue", "branchId", "destinationLabId", "sampleType", "repeatability", "status", "repeatBlocked", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "LabResult": {
+      "title": "LabResult",
+      "description": "Specialty pathology result with performing-lab accreditation snapshot and pathologist verification",
+      "type": "object",
+      "properties": {
+        "trfId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "specimenId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "performingLabId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "performingLabName": { "type": "string", "maxLength": 160 },
+        "performingLabAddress": { "type": "string", "maxLength": 260 },
+        "isNablAccreditedForTest": { "type": "boolean" },
+        "testCode": { "type": "string", "maxLength": 32 },
+        "specialtyDeck": { "type": "string", "maxLength": 48 },
+        "summaryImpression": { "type": "string", "maxLength": 2000 },
+        "criticalFlag": { "type": "string", "enum": ["NONE", "PANIC_LOW", "PANIC_HIGH", "CRITICAL_FINDING"] },
+        "status": { "type": "string", "enum": ["DRAFT", "TECH_SUBMITTED", "SECOND_OPINION", "VERIFIED", "AMENDED"] },
+        "techUid": { "type": "string", "maxLength": 128 },
+        "verifiedByPathologistUid": { "type": "string", "maxLength": 128 },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trfId", "specimenId", "branchId", "performingLabId", "performingLabName", "performingLabAddress", "isNablAccreditedForTest", "testCode", "specialtyDeck", "criticalFlag", "status", "techUid", "version", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Billing ledger enforcing gateway verification or Accounts UTR reconciliation",
+      "type": "object",
+      "properties": {
+        "trfId": { "type": "string", "maxLength": 64 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "grossMrpInr": { "type": "number" },
+        "discountInr": { "type": "number" },
+        "netPayableInr": { "type": "number" },
+        "paidInr": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["CASH", "UPI_PENDING_UTR", "UPI_VERIFIED", "BANK_NEFT", "GATEWAY_VERIFIED", "CREDIT"] },
+        "settlementStatus": { "type": "string", "enum": ["UNPAID", "PENDING_VERIFICATION", "PARTIAL", "PAID", "REFUNDED"] },
+        "gatewayVerified": { "type": "boolean" },
+        "emergencyOverride": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trfId", "branchId", "grossMrpInr", "discountInr", "netPayableInr", "paidInr", "paymentMode", "settlementStatus", "gatewayVerified", "emergencyOverride", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "QmsRecord": {
+      "title": "QmsRecord",
+      "description": "ISO 15189:2022 QMS item (SOP, IQC, EQAS, Equipment, Reagent Lot, CAPA, Risk, Legal Compliance)",
+      "type": "object",
+      "properties": {
+        "recordType": { "type": "string", "enum": ["SOP", "IQC", "EQAS", "EQUIPMENT", "REAGENT_LOT", "CAPA", "RISK", "LEGAL_COMPLIANCE"] },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "status": { "type": "string", "enum": ["NOMINAL", "WARNING", "CRITICAL", "OPEN", "CLOSED", "EXPIRED"] },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordType", "branchId", "title", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "FranchiseApplication": {
+      "title": "FranchiseApplication",
+      "description": "Franchise onboarding, inspection, and compliance verification record",
+      "type": "object",
+      "properties": {
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "stateCode": { "type": "string", "maxLength": 10 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "email": { "type": "string", "maxLength": 140 },
+        "status": { "type": "string", "enum": ["ENQUIRY", "INSPECTION_SCHEDULED", "AGREEMENT_PENDING", "APPROVED", "SUSPENDED", "CLOSED"] },
+        "allocatedBranchCode": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicantName", "city", "stateCode", "phone", "email", "status", "createdAt", "updatedAt"]
+    },
+    "PublicEnquiry": {
+      "title": "PublicEnquiry",
+      "description": "Public intake form for Home Collection, Corporate Checkups, Health Camps, Doctor Reg, Contact, Feedback",
+      "type": "object",
+      "properties": {
+        "enquiryType": { "type": "string", "enum": ["HOME_COLLECTION", "CORPORATE_CHECKUP", "HEALTH_CAMP", "DOCTOR_REG", "CONTACT", "FEEDBACK"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "city": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["NEW", "ASSIGNED", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enquiryType", "name", "phone", "city", "status", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail entry",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 48 },
+        "branchId": { "type": "string", "maxLength": 64 },
+        "entityType": { "type": "string", "maxLength": 48 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 64 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorRole", "branchId", "entityType", "entityId", "action", "summary", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Diagnostic network branches and processing labs"
+    },
+    "/branches/{branchId}/accreditedScopes/{testCode}": {
+      "schema": { "$ref": "#/entities/AccreditedScope" },
+      "description": "Test-specific NABL scope records for a processing lab"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Non-PII user role and branch assignments"
+    },
+    "/users/{userId}/private/pii": {
+      "schema": { "$ref": "#/entities/UserPrivatePii" },
+      "description": "Owner/Admin-restricted PII record"
+    },
+    "/testCatalog/{testCode}": {
+      "schema": { "$ref": "#/entities/TestCatalogItem" },
+      "description": "Master test catalogue"
+    },
+    "/healthPackages/{pkgId}": {
+      "schema": { "$ref": "#/entities/HealthPackage" },
+      "description": "Preventive health packages"
+    },
+    "/roleInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoleInvite" },
+      "description": "Pre-assigned admin and staff role invitations keyed by sanitized lowercase email"
+    },
+    "/trfs/{trfId}": {
+      "schema": { "$ref": "#/entities/TrfOrder" },
+      "description": "Digital TRF orders"
+    },
+    "/specimens/{specimenId}": {
+      "schema": { "$ref": "#/entities/Specimen" },
+      "description": "Specimen custody and barcode records"
+    },
+    "/labResults/{resultId}": {
+      "schema": { "$ref": "#/entities/LabResult" },
+      "description": "Pathology reporting and verification records"
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Billing and settlement ledgers"
+    },
+    "/qmsRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/QmsRecord" },
+      "description": "QMS and statutory compliance records"
+    },
+    "/franchiseApplications/{appId}": {
+      "schema": { "$ref": "#/entities/FranchiseApplication" },
+      "description": "Franchise onboarding and lifecycle applications"
+    },
+    "/publicEnquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/PublicEnquiry" },
+      "description": "Public intake enquiries"
+    },
+    "/auditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable system audit log"
+    }
+  }
+}
